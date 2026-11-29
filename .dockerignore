@@ -1,0 +1,5 @@
+.env
+config/
+.docker/
+.git/
+unraid/

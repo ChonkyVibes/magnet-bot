@@ -1,0 +1,37 @@
+<?xml version="1.0"?>
+<Container version="2">
+  <Name>magnet-bot</Name>
+  <Repository>ghcr.io/chonkyvibes/magnet-bot:latest</Repository>
+  <Registry>https://github.com/ChonkyVibes/magnet-bot/pkgs/container/magnet-bot</Registry>
+  <Network>bridge</Network>
+  <Privileged>false</Privileged>
+  <Support>https://forums.unraid.net/topic/SUPPORT_THREAD_ID/</Support>
+  <Project>https://github.com/ChonkyVibes/magnet-bot</Project>
+  <Overview>Discord bot for qBittorrent. Paste a magnet link in a Discord channel, click a button to say what it is (TV, Game, Software, Book, Audiobook, Unsorted), and the bot adds it to qBittorrent under a matching category so it lands in the right folder. It pings you when it's done.[br][br]Optional Sonarr integration: TV torrents are handed to Sonarr once seeding stops, so they get renamed and imported into your library.[br][br][b]Setup:[/b] create a bot in the Discord Developer Portal, enable the [i]Message Content Intent[/i], invite it to your server, then fill in the token and channel ID below.[br][br][b]Important:[/b] the /data path must point to the same host folder that qBittorrent (and Sonarr) see as /data. If qBittorrent and Sonarr are on a custom Docker network, put this container on the same network so their container names resolve.</Overview>
+  <Category>Downloaders: Tools: Status:Stable</Category>
+  <WebUI/>
+  <TemplateURL>https://raw.githubusercontent.com/ChonkyVibes/magnet-bot/main/unraid/magnet-bot.xml</TemplateURL>
+  <Icon>https://raw.githubusercontent.com/ChonkyVibes/magnet-bot/main/unraid/icon.png</Icon>
+  <ExtraParams/>
+  <PostArgs/>
+  <Requires>qBittorrent with the WebUI enabled. Sonarr is optional.</Requires>
+  <Config Name="Discord bot token" Target="DISCORD_TOKEN" Default="" Mode="" Description="Discord Developer Portal &gt; your app &gt; Bot &gt; Reset Token. Enable the Message Content Intent there too." Type="Variable" Display="always" Required="true" Mask="true"/>
+  <Config Name="Channel IDs" Target="CHANNEL_IDS" Default="" Mode="" Description="Channel(s) the bot listens in, comma separated. In Discord: right-click the channel &gt; Copy Channel ID (needs Developer Mode)." Type="Variable" Display="always" Required="true" Mask="false"/>
+  <Config Name="Allowed user IDs" Target="ALLOWED_USER_IDS" Default="" Mode="" Description="Optional. Only these Discord user IDs may add torrents, comma separated. Empty = anyone in the channel." Type="Variable" Display="always" Required="false" Mask="false"/>
+  <Config Name="qBittorrent URL" Target="QBIT_URL" Default="http://binhex-qbittorrentvpn:8080" Mode="" Description="qBittorrent WebUI address as this container sees it." Type="Variable" Display="always" Required="true" Mask="false">http://binhex-qbittorrentvpn:8080</Config>
+  <Config Name="qBittorrent username" Target="QBIT_USER" Default="admin" Mode="" Description="qBittorrent WebUI username." Type="Variable" Display="always" Required="true" Mask="false">admin</Config>
+  <Config Name="qBittorrent password" Target="QBIT_PASS" Default="" Mode="" Description="qBittorrent WebUI password." Type="Variable" Display="always" Required="true" Mask="true"/>
+  <Config Name="Sonarr URL" Target="SONARR_URL" Default="http://binhex-sonarr:8989" Mode="" Description="Optional. Sonarr address as this container sees it." Type="Variable" Display="always" Required="false" Mask="false">http://binhex-sonarr:8989</Config>
+  <Config Name="Sonarr API key" Target="SONARR_KEY" Default="" Mode="" Description="Optional. Sonarr &gt; Settings &gt; General &gt; API Key. Leave empty to treat TV like any other category." Type="Variable" Display="always" Required="false" Mask="true"/>
+  <Config Name="Sonarr quality profile" Target="SONARR_PROFILE" Default="HD - 720p/1080p" Mode="" Description="Quality profile used when the bot adds a new series to Sonarr." Type="Variable" Display="advanced" Required="false" Mask="false">HD - 720p/1080p</Config>
+  <Config Name="Appdata" Target="/config" Default="/mnt/user/appdata/magnet-bot" Mode="rw" Description="Where the bot keeps its state." Type="Path" Display="advanced" Required="true" Mask="false">/mnt/user/appdata/magnet-bot</Config>
+  <Config Name="Data" Target="/data" Default="/mnt/user/data" Mode="rw" Description="Must be the same host folder qBittorrent and Sonarr see as /data." Type="Path" Display="always" Required="true" Mask="false">/mnt/user/data</Config>
+  <Config Name="Host data path" Target="HOST_DATA_PATH" Default="/mnt/user/data" Mode="" Description="Set this to the same host folder as Data above. Only used to show paths in Discord messages." Type="Variable" Display="advanced" Required="false" Mask="false">/mnt/user/data</Config>
+  <Config Name="TV save path" Target="PATH_TV" Default="/data/downloads/bot/tv" Mode="" Description="Path as qBittorrent sees it. Set to off to hide the button." Type="Variable" Display="advanced" Required="false" Mask="false">/data/downloads/bot/tv</Config>
+  <Config Name="Game save path" Target="PATH_GAME" Default="/data/media/games" Mode="" Description="Path as qBittorrent sees it. Set to off to hide the button." Type="Variable" Display="advanced" Required="false" Mask="false">/data/media/games</Config>
+  <Config Name="Software save path" Target="PATH_SOFTWARE" Default="/data/media/software" Mode="" Description="Path as qBittorrent sees it. Set to off to hide the button." Type="Variable" Display="advanced" Required="false" Mask="false">/data/media/software</Config>
+  <Config Name="Book save path" Target="PATH_BOOK" Default="/data/media/books" Mode="" Description="Path as qBittorrent sees it. Set to off to hide the button." Type="Variable" Display="advanced" Required="false" Mask="false">/data/media/books</Config>
+  <Config Name="Audiobook save path" Target="PATH_AUDIOBOOK" Default="/data/media/audiobook" Mode="" Description="Path as qBittorrent sees it. Set to off to hide the button." Type="Variable" Display="advanced" Required="false" Mask="false">/data/media/audiobook</Config>
+  <Config Name="Unsorted save path" Target="PATH_UNSORTED" Default="/data/media/unsorted" Mode="" Description="Path as qBittorrent sees it. Set to off to hide the button." Type="Variable" Display="advanced" Required="false" Mask="false">/data/media/unsorted</Config>
+  <Config Name="Poll interval (seconds)" Target="POLL_SECONDS" Default="30" Mode="" Description="How often to check qBittorrent for finished torrents." Type="Variable" Display="advanced" Required="false" Mask="false">30</Config>
+</Container>

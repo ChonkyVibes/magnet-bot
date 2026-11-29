@@ -1,0 +1,5 @@
+# Secrets and local state: never commit these.
+.env
+config/
+.docker/
+run.sh
