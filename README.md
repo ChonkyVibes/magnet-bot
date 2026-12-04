@@ -24,6 +24,8 @@ With a Sonarr API key set, finished TV torrents are handed to Sonarr, which adds
 
 Search **magnet-bot** in Community Apps, fill in the token, channel ID and qBittorrent login, and apply.
 
+Not showing up in search yet? Add it directly: Apps tab → gear icon (top right) → **Template Repositories** → paste `https://github.com/ChonkyVibes/magnet-bot` → save. It'll appear in your Apps search immediately, with the same install form.
+
 - The **Data** path must be the same host folder that qBittorrent (and Sonarr) see as `/data`. The bot passes those paths straight to them.
 - If qBittorrent/Sonarr are on a custom Docker network, set this container's network to the same one so `http://binhex-qbittorrentvpn:8080` style names resolve. Otherwise use `http://<server-ip>:<port>`.
 
@@ -33,23 +35,39 @@ Search **magnet-bot** in Community Apps, fill in the token, channel ID and qBitt
 cp .env.example .env   # fill it in
 docker run -d --name magnet-bot --restart unless-stopped \
   --env-file .env \
-  -v /path/to/appdata/magnet-bot:/config \
   -v /path/to/data:/data \
   ghcr.io/chonkyvibes/magnet-bot:latest
-```
 
-## Settings
+Settings
 
-| Variable | Required | Default | |
-|---|---|---|---|
-| `DISCORD_TOKEN` | yes | | Bot token |
-| `CHANNEL_IDS` | yes | | Channels to watch, comma separated |
-| `ALLOWED_USER_IDS` | | anyone | Users allowed to add torrents |
-| `QBIT_URL` | | `http://binhex-qbittorrentvpn:8080` | |
-| `QBIT_USER` / `QBIT_PASS` | | `admin` / empty | qBittorrent WebUI login |
-| `SONARR_URL` | | `http://binhex-sonarr:8989` | |
-| `SONARR_KEY` | | empty (Sonarr off) | |
-| `SONARR_PROFILE` | | `HD - 720p/1080p` | Profile for newly added series |
-| `PATH_TV`, `PATH_GAME`, `PATH_SOFTWARE`, `PATH_BOOK`, `PATH_AUDIOBOOK`, `PATH_UNSORTED` | | see table above | Save path as qBittorrent sees it, or `off` to hide the button |
-| `HOST_DATA_PATH` | | `/mnt/user/data` | Host folder behind `/data`, only for display |
-| `POLL_SECONDS` | | `30` | |
+┌───────────────────────────────────┬──────────┬───────────────────────────────────┬──────────────────────────┐
+│             Variable              │ Required │              Default              │                          │
+├───────────────────────────────────┼──────────┼───────────────────────────────────┼──────────────────────────┤
+│ DISCORD_TOKEN                     │ yes      │                                   │ Bot token                │
+├───────────────────────────────────┼──────────┼───────────────────────────────────┼──────────────────────────┤
+│ CHANNEL_IDS                       │ yes      │                                   │ Channels to watch, comma │
+│                                   │          │                                   │  separated               │
+├───────────────────────────────────┼──────────┼───────────────────────────────────┼──────────────────────────┤
+│ ALLOWED_USER_IDS                  │          │ anyone                            │ Users allowed to add     │
+│                                   │          │                                   │ torrents                 │
+├───────────────────────────────────┼──────────┼───────────────────────────────────┼──────────────────────────┤
+│ QBIT_URL                          │          │ http://binhex-qbittorrentvpn:8080 │                          │
+├───────────────────────────────────┼──────────┼───────────────────────────────────┼──────────────────────────┤
+│ QBIT_USER / QBIT_PASS             │          │ admin / empty                     │ qBittorrent WebUI login  │
+├───────────────────────────────────┼──────────┼───────────────────────────────────┼──────────────────────────┤
+│ SONARR_URL                        │          │ http://binhex-sonarr:8989         │                          │
+├───────────────────────────────────┼──────────┼───────────────────────────────────┼──────────────────────────┤
+│ SONARR_KEY                        │          │ empty (Sonarr off)                │                          │
+├───────────────────────────────────┼──────────┼───────────────────────────────────┼──────────────────────────┤
+│ SONARR_PROFILE                    │          │ HD - 720p/1080p                   │ Profile for newly added  │
+│                                   │          │                                   │ series                   │
+├───────────────────────────────────┼──────────┼───────────────────────────────────┼──────────────────────────┤
+│ PATH_TV, PATH_GAME,               │          │                                   │ Save path as qBittorrent │
+│ PATH_SOFTWARE, PATH_BOOK,         │          │ see table above                   │  sees it, or off to hide │
+│ PATH_AUDIOBOOK, PATH_UNSORTED     │          │                                   │  the button              │
+├───────────────────────────────────┼──────────┼───────────────────────────────────┼──────────────────────────┤
+│ HOST_DATA_PATH                    │          │ /mnt/user/data                    │ Host folder behind       │
+│                                   │          │                                   │ /data, only for display  │
+├───────────────────────────────────┼──────────┼───────────────────────────────────┼──────────────────────────┤
+│ POLL_SECONDS                      │          │ 30                                │                          │
+└───────────────────────────────────┴──────────┴───────────────────────────────────┴──────────────────────────┘
