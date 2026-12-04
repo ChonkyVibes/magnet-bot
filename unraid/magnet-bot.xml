@@ -2,11 +2,12 @@
 <Container version="2">
   <Name>magnet-bot</Name>
   <Repository>ghcr.io/chonkyvibes/magnet-bot:latest</Repository>
-  <Registry>https://github.com/ChonkyVibes/magnet-bot/pkgs/container/magnet-bot</Registry>
+  <Registry>https://ghcr.io/chonkyvibes/magnet-bot</Registry>
   <Network>bridge</Network>
   <Privileged>false</Privileged>
-  <Support>https://forums.unraid.net/topic/SUPPORT_THREAD_ID/</Support>
+  <Support>https://forums.unraid.net/topic/201533-support-magnet-bot/</Support>
   <Project>https://github.com/ChonkyVibes/magnet-bot</Project>
+  <License>MIT</License>
   <Overview>Discord bot for qBittorrent. Paste a magnet link in a Discord channel, click a button to say what it is (TV, Game, Software, Book, Audiobook, Unsorted), and the bot adds it to qBittorrent under a matching category so it lands in the right folder. It pings you when it's done.[br][br]Optional Sonarr integration: TV torrents are handed to Sonarr once seeding stops, so they get renamed and imported into your library.[br][br][b]Setup:[/b] create a bot in the Discord Developer Portal, enable the [i]Message Content Intent[/i], invite it to your server, then fill in the token and channel ID below.[br][br][b]Important:[/b] the /data path must point to the same host folder that qBittorrent (and Sonarr) see as /data. If qBittorrent and Sonarr are on a custom Docker network, put this container on the same network so their container names resolve.</Overview>
   <Category>Downloaders: Tools: Status:Stable</Category>
   <WebUI/>
