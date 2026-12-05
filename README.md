@@ -5,13 +5,14 @@ A Discord bot for qBittorrent or Deluge. Paste a magnet link in a channel, click
 | Button | qBittorrent category / Deluge label | Default save path |
 |---|---|---|
 | 📺 TV | `bot-tv` | `/data/downloads/bot/tv` (then imported by Sonarr) |
+| 🎬 Movie | `bot-movies` | `/data/downloads/bot/movies` (then imported by Radarr) |
 | 🎮 Game | `bot-games` | `/data/media/games` |
 | 💾 Software | `bot-software` | `/data/media/software` |
 | 📚 Book | `bot-books` | `/data/media/books` |
 | 🎧 Audiobook | `bot-audiobooks` | `/data/media/audiobook` |
 | 📦 Unsorted | `bot-unsorted` | `/data/media/unsorted` |
 
-With a Sonarr API key set, finished TV torrents are handed to Sonarr, which adds the series if needed (unmonitored, no searching) and imports the episodes into your library.
+With a Sonarr API key set, finished TV torrents are handed to Sonarr, which adds the series if needed (no episodes monitored, no searching) and imports the episodes into your library. With a Radarr API key, the Movie button does the same through Radarr (adds the movie without searching, then imports it). Without a key, TV and Movie work like the other buttons.
 
 ## Install on Unraid
 
@@ -32,7 +33,7 @@ If your torrent client/Sonarr are on a custom Docker network, put magnet-bot on 
   - **Discord:** paste the bot token and press *Check*. It shows the bot's name, warns if Message Content Intent is off, gives you an invite link, and lists your servers' channels as checkboxes.
   - **Torrent client:** qBittorrent or Deluge, with a *Test connection* button that also tells you where the client saves by default (which is how it sees its folders).
   - **Folders:** a save path per button with a folder browser, an on/off switch per button, and a warning when a path won't work.
-  - **Sonarr:** optional, with a *Test* button that fills in the quality profiles and shows Sonarr's library folders.
+  - **Sonarr / Radarr:** optional, each with a *Test* button that fills in the quality profiles and shows the library folders.
   - **Web UI login:** change the login, or skip it on your LAN/Tailscale.
 - **Logs:** the bot's live log.
 
@@ -66,12 +67,12 @@ Open your torrent client's container settings and find its `/data` mapping, e.g.
 | Data (container setting) | host `/mnt/user/data` → container `/data` | Same files as the torrent client, at the same paths |
 | Host folder behind /data (web UI) | `/mnt/user/data` | Only for showing friendly paths |
 | Save paths (web UI) | `/data/media/games`, `/data/media/unsorted`, … | What the torrent client will save to |
-| TV save path, with Sonarr (web UI) | `/data/downloads/bot/tv` | A downloads folder, not your TV library; Sonarr moves it into the library |
+| TV / Movie save paths, with Sonarr / Radarr (web UI) | `/data/downloads/bot/tv`, `/data/downloads/bot/movies` | Downloads folders, not your libraries; Sonarr/Radarr move them into the library |
 
 Common mistakes:
 
 - **Save paths like `/mnt/user/data/media/games`.** That folder doesn't exist inside the torrent client's container, so the download never gets moved out of the client's incomplete folder. The web UI warns about this next to the path.
-- **Sonarr can't see the files.** Sonarr needs the same host folder mapped to `/data` too. If Sonarr runs on another machine, leave the Sonarr key empty and TV works like the other buttons.
+- **Sonarr/Radarr can't see the files.** They need the same host folder mapped to `/data` too. If one runs on another machine, leave its key empty and that button works like the others.
 
 The bot only creates and edits its own `bot-*` categories (qBittorrent) or labels (Deluge), so the categories Radarr/Sonarr/Seerr use are left alone.
 
@@ -89,6 +90,6 @@ Then open `http://<host>:8585` and set it up there.
 
 ### Environment variables (optional)
 
-Only read on the **first start**, to fill in the web UI's settings (handy for scripted installs and for upgrades from older versions). After that, `/config/settings.json` is the source of truth. `.env.example` lists them: `DISCORD_TOKEN`, `CHANNEL_IDS`, `ALLOWED_USER_IDS`, `TORRENT_CLIENT`, `TORRENT_URL`, `TORRENT_USER`, `TORRENT_PASS` (or the older `QBIT_*` / `DELUGE_*` names), `SONARR_URL`, `SONARR_KEY`, `SONARR_PROFILE`, `PATH_TV` … `PATH_UNSORTED`, `HOST_DATA_PATH`, `POLL_SECONDS`.
+Only read on the **first start**, to fill in the web UI's settings (handy for scripted installs and for upgrades from older versions). After that, `/config/settings.json` is the source of truth. `.env.example` lists them: `DISCORD_TOKEN`, `CHANNEL_IDS`, `ALLOWED_USER_IDS`, `TORRENT_CLIENT`, `TORRENT_URL`, `TORRENT_USER`, `TORRENT_PASS` (or the older `QBIT_*` / `DELUGE_*` names), `SONARR_URL`, `SONARR_KEY`, `SONARR_PROFILE`, `RADARR_URL`, `RADARR_KEY`, `RADARR_PROFILE`, `PATH_TV`, `PATH_MOVIE` … `PATH_UNSORTED`, `HOST_DATA_PATH`, `POLL_SECONDS`.
 
 `WEBUI_PORT` (default `8585`) is read on every start.

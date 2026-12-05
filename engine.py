@@ -19,7 +19,7 @@ from urllib.parse import parse_qs, urlparse
 import aiohttp
 import discord
 
-from clients import CLIENTS, Arr, ConfigError, explain
+from clients import ARRS, CLIENTS, ConfigError, explain
 
 log = logging.getLogger("magnet-bot")
 
@@ -216,7 +216,7 @@ class Engine:
         self.session = None
         self.kinds = {}
         self.downloader = None
-        self.arr = None
+        self.arrs = {}
         self.client = None
         self.tasks = []
         self.lock = asyncio.Lock()
@@ -255,11 +255,12 @@ class Engine:
             url, user, password = self.store.torrent_login()
             self.downloader = CLIENTS[s["torrent_client"]](self.session, url, user, password, self.kinds)
             self.torrent = {"ok": False, "message": f"Connecting to {self.downloader.name} at {url}..."}
-            self.arr = (
-                Arr(self.session, s["sonarr_url"], s["sonarr_key"], s["sonarr_profile"])
-                if s["sonarr_key"] and "tv" in self.kinds
-                else None
-            )
+            # TV goes through Sonarr and movies through Radarr, when they have an API key.
+            self.arrs = {}
+            for kind, cls in ARRS.items():
+                app = cls.name.lower()
+                if s[f"{app}_key"] and kind in self.kinds:
+                    self.arrs[kind] = cls(self.session, s[f"{app}_url"], s[f"{app}_key"], s[f"{app}_profile"])
             self.tasks.append(asyncio.create_task(self._connect_torrent(url)))
             self.tasks.append(asyncio.create_task(self._poll_loop()))
 
@@ -358,11 +359,11 @@ class Engine:
         path = torrent.content_path
         shown = self.store.host_path(path)
 
-        if kind != "tv" or not self.arr:
+        arr = self.arrs.get(kind)
+        if not arr:
             await self.downloader.delete(torrent.id, delete_files=False)
             return f"{emoji} **{name}** is done → `{shown}`", {"status": "done", "path": shown}
 
-        arr = self.arr
         try:
             item = await arr.find_or_add(torrent.name)
             await arr.import_path(path)
@@ -378,9 +379,9 @@ class Engine:
             ), {"status": "import_failed", "path": shown, "note": str(e)}
         # The videos were moved into the library; only extras like .nfo and samples remain.
         await self.downloader.delete(torrent.id, delete_files=True)
-        title = item["title"]
+        title = item["title"] + (f" ({item['year']})" if kind == "movie" and item.get("year") else "")
         return f"{emoji} **{discord.utils.escape_markdown(title)}** is in the library now.", {
-            "status": "imported", "note": f"Imported into Sonarr as {title}",
+            "status": "imported", "note": f"Imported into {arr.name} as {title}",
         }
 
     async def _poll_loop(self):
@@ -441,7 +442,7 @@ class Engine:
         return {
             "discord": self.discord,
             "torrent": self.torrent,
-            "sonarr": {"on": bool(self.arr), "url": s["sonarr_url"] if self.arr else ""},
+            "arrs": [arr.name for arr in self.arrs.values()],
             "client": s["torrent_client"],
             "tracking": len(self.state.data),
         }

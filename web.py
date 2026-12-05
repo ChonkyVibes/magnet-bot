@@ -15,7 +15,7 @@ import aiohttp
 from aiohttp import web
 
 import settings as cfg
-from clients import CLIENTS, Arr, explain
+from clients import ARRS, CLIENTS, explain
 from engine import discord_lookup, path_problem
 
 log = logging.getLogger("magnet-bot")
@@ -71,7 +71,7 @@ class WebUI:
         r.add_put("/api/settings", self.put_settings)
         r.add_post("/api/test/discord", self.test_discord)
         r.add_post("/api/test/torrent", self.test_torrent)
-        r.add_post("/api/test/sonarr", self.test_sonarr)
+        r.add_post("/api/test/arr", self.test_arr)
         r.add_post("/api/check-path", self.check_path)
         r.add_get("/api/browse", self.browse)
         r.add_post("/api/mkdir", self.mkdir)
@@ -185,7 +185,8 @@ class WebUI:
     def _merge(self, body):
         """Settings as they'd be with the submitted form applied (secrets left as MASK keep their saved value)."""
         data = copy.deepcopy(self.store.data)
-        for key in ("torrent_client", "torrent_url", "torrent_user", "sonarr_url", "sonarr_profile", "host_data_path"):
+        for key in ("torrent_client", "torrent_url", "torrent_user", "sonarr_url", "sonarr_profile",
+                    "radarr_url", "radarr_profile", "host_data_path"):
             if key in body:
                 data[key] = str(body[key] or "").strip()
         for key in cfg.SECRET_FIELDS:
@@ -242,15 +243,19 @@ class WebUI:
             return web.json_response({"ok": False, "error": explain(e, url)})
         return web.json_response({"ok": True, "name": client.name, "url": url, **info})
 
-    async def test_sonarr(self, request):
-        data = self._merge(await request.json())
-        if not data["sonarr_key"]:
-            return web.json_response({"ok": False, "error": "Paste the Sonarr API key first (Sonarr > Settings > General)."})
-        arr = Arr(self.engine.session, data["sonarr_url"], data["sonarr_key"], data["sonarr_profile"])
+    async def test_arr(self, request):
+        body = await request.json()
+        cls = {c.name.lower(): c for c in ARRS.values()}.get(body.get("app"))
+        if not cls:
+            return web.json_response({"ok": False, "error": "Unknown app."}, status=400)
+        app, data = cls.name.lower(), self._merge(body)
+        if not data[f"{app}_key"]:
+            return web.json_response({"ok": False, "error": f"Paste the {cls.name} API key first ({cls.name} > Settings > General)."})
+        arr = cls(self.engine.session, data[f"{app}_url"], data[f"{app}_key"], data[f"{app}_profile"])
         try:
             return web.json_response({"ok": True, **await arr.info()})
         except Exception as e:
-            return web.json_response({"ok": False, "error": explain(e, data["sonarr_url"])})
+            return web.json_response({"ok": False, "error": explain(e, data[f"{app}_url"])})
 
     async def check_path(self, request):
         body = await request.json()

@@ -29,7 +29,8 @@
 
   /* layout */
   .app { display: grid; grid-template-columns: 220px 1fr; min-height: 100vh; }
-  nav { background: var(--panel); border-right: 1px solid var(--line); padding: 18px 12px; display: flex; flex-direction: column; gap: 4px; }
+  nav { background: var(--panel); border-right: 1px solid var(--line); padding: 18px 12px; display: flex; flex-direction: column; gap: 4px;
+        position: sticky; top: 0; height: 100vh; overflow-y: auto; }
   .brand { display: flex; align-items: center; gap: 10px; font-weight: 700; font-size: 17px; padding: 0 8px 16px; white-space: nowrap; }
   .brand img { width: 30px; height: 30px; }
   nav a.nav { display: flex; gap: 10px; align-items: center; padding: 9px 12px; border-radius: 8px; color: var(--muted); text-decoration: none; }
@@ -120,7 +121,7 @@
   @media (max-width: 760px) {
     .app { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto 1fr; }
     .pills { width: 100%; min-width: 0; } .pill { max-width: 100%; min-width: 0; }
-    nav { min-width: 0; }
+    nav { min-width: 0; height: auto; z-index: 10; }
     .row { flex-wrap: wrap; } .row > input { min-width: 0; }
     nav { flex-direction: row; align-items: center; padding: 10px; overflow-x: auto; }
     .brand { padding: 0 8px 0 0; } nav .spacer, nav .who span { display: none; }
@@ -226,7 +227,7 @@ async function refreshStatus() {
       return `<span class="pill" title="${esc(st.message)}"><span class="dot ${cls}"></span><span class="t"><b>${name}</b> · ${esc(st.message)}</span></span>`;
     };
     $("#pills").innerHTML = pill("Discord", s.discord) + pill(s.client === "deluge" ? "Deluge" : "qBittorrent", s.torrent)
-      + (s.sonarr.on ? `<span class="pill"><span class="dot ok"></span><span class="t"><b>Sonarr</b> · on</span></span>` : "");
+      + s.arrs.map(a => `<span class="pill"><span class="dot ok"></span><span class="t"><b>${esc(a)}</b> · on</span></span>`).join("");
     return s;
   } catch {}
 }
@@ -365,16 +366,8 @@ async function pageSettings() {
       </div>
     </div>
 
-    <div class="card">
-      <h2>📺 Sonarr <span class="muted" style="font-weight:400">(optional)</span></h2>
-      <p class="sub">With an API key, finished TV goes to Sonarr, which renames it into your library. Sonarr must have the same host folder mapped to <code>/data</code> as the torrent client.</p>
-      <div class="grid2">
-        ${field("Sonarr address", `<input type="text" id="sonarr_url">`)}
-        ${field("API key", `<div class="row"><input type="password" id="sonarr_key" autocomplete="off" placeholder="Empty = Sonarr off"><button class="btn" id="testSonarr">Test</button></div>`, "Sonarr → Settings → General → API Key.")}
-        ${field("Quality profile for new shows", `<select id="sonarr_profile_sel" class="hidden"></select><input type="text" id="sonarr_profile">`)}
-      </div>
-      <div id="sonarrResult"></div>
-    </div>
+    ${arrCard("sonarr", "📺", "Sonarr", "TV", "episodes")}
+    ${arrCard("radarr", "🎬", "Radarr", "movies", "movies")}
 
     <div class="card">
       <h2>⏱️ General</h2>
@@ -396,7 +389,8 @@ async function pageSettings() {
     <div id="modal"></div>`;
 
   // fill values
-  for (const id of ["discord_token", "torrent_client", "torrent_url", "torrent_user", "torrent_pass", "sonarr_url", "sonarr_key", "sonarr_profile", "host_data_path", "poll_seconds"])
+  for (const id of ["discord_token", "torrent_client", "torrent_url", "torrent_user", "torrent_pass", "sonarr_url", "sonarr_key", "sonarr_profile",
+                    "radarr_url", "radarr_key", "radarr_profile", "host_data_path", "poll_seconds"])
     $("#" + id).value = S[id] ?? "";
   $("#allowed_user_ids").value = S.allowed_user_ids.join(", ");
   $("#acc_user").value = S.auth.username; $("#acc_local").checked = S.auth.local_bypass;
@@ -425,25 +419,28 @@ async function pageSettings() {
 
   $("#testDiscord").onclick = () => checkDiscord(picked);
   $("#testTorrent").onclick = testTorrent;
-  $("#testSonarr").onclick = testSonarr;
+  for (const app of ["sonarr", "radarr"]) $(`#test_${app}`).onclick = () => testArr(app);
   $("#save").onclick = save;
   $("#saveAccount").onclick = saveAccount;
   if (S.discord_token) checkDiscord(picked, true);
-  if (S.sonarr_key) testSonarr(true);
+  for (const app of ["sonarr", "radarr"]) if (S[`${app}_key`]) testArr(app, true);
 
   function collect() {
     const paths = {};
     document.querySelectorAll(".kind").forEach(row => {
       paths[row.dataset.kind] = $(".on", row).checked ? ($(".path", row).value.trim() || kinds[row.dataset.kind].default) : "off";
     });
-    const profileSel = $("#sonarr_profile_sel");
-    return {
+    const arr = {};
+    for (const app of ["sonarr", "radarr"]) {
+      const sel = $(`#${app}_profile_sel`);
+      arr[`${app}_url`] = $(`#${app}_url`).value; arr[`${app}_key`] = $(`#${app}_key`).value;
+      arr[`${app}_profile`] = sel.classList.contains("hidden") ? $(`#${app}_profile`).value : sel.value;
+    }
+    return {...arr,
       discord_token: $("#discord_token").value, channel_ids: [...picked],
       allowed_user_ids: $("#allowed_user_ids").value,
       torrent_client: $("#torrent_client").value, torrent_url: $("#torrent_url").value,
       torrent_user: $("#torrent_user").value, torrent_pass: $("#torrent_pass").value,
-      sonarr_url: $("#sonarr_url").value, sonarr_key: $("#sonarr_key").value,
-      sonarr_profile: profileSel.classList.contains("hidden") ? $("#sonarr_profile").value : profileSel.value,
       host_data_path: $("#host_data_path").value, poll_seconds: $("#poll_seconds").value, paths,
     };
   }
@@ -483,17 +480,17 @@ async function pageSettings() {
     finally { btn.disabled = false; }
   }
 
-  async function testSonarr(quiet = false) {
-    const box = $("#sonarrResult"), btn = $("#testSonarr");
+  async function testArr(app, quiet = false) {
+    const box = $(`#${app}Result`), btn = $(`#test_${app}`), name = app === "sonarr" ? "Sonarr" : "Radarr";
     btn.disabled = true; if (!quiet) box.innerHTML = `<div class="result">Testing…</div>`;
     try {
-      const r = await api("POST", "/api/test/sonarr", collect());
+      const r = await api("POST", "/api/test/arr", {...collect(), app});
       if (!r.ok) { if (!quiet) box.innerHTML = `<div class="result bad">❌ ${esc(r.error)}</div>`; return; }
-      const sel = $("#sonarr_profile_sel"), current = $("#sonarr_profile").value;
+      const sel = $(`#${app}_profile_sel`), current = $(`#${app}_profile`).value;
       sel.innerHTML = r.profiles.map(p => `<option ${p === current ? "selected" : ""}>${esc(p)}</option>`).join("");
-      sel.classList.remove("hidden"); $("#sonarr_profile").classList.add("hidden");
+      sel.classList.remove("hidden"); $(`#${app}_profile`).classList.add("hidden");
       const roots = r.root_folders.map(f => `<code>${esc(f)}</code>`).join(", ");
-      box.innerHTML = `<div class="result ok">✅ Connected to <b>Sonarr ${esc(r.version)}</b>.${roots ? ` Library: ${roots}.` : ""}
+      box.innerHTML = `<div class="result ok">✅ Connected to <b>${name} ${esc(r.version)}</b>.${roots ? ` Library: ${roots}.` : ""}
         <div class="hint">Its paths should start with the same <code>/data</code> as your torrent client, or it won't find the downloads.</div></div>`;
     } catch (e) { if (!quiet) box.innerHTML = `<div class="result bad">❌ ${esc(e.message)}</div>`; }
     finally { btn.disabled = false; }
@@ -504,7 +501,7 @@ async function pageSettings() {
     try {
       const r = await api("PUT", "/api/settings", collect());
       S = r.settings;
-      for (const id of ["discord_token", "torrent_pass", "sonarr_key"]) $("#" + id).value = S[id];
+      for (const id of ["discord_token", "torrent_pass", "sonarr_key", "radarr_key"]) $("#" + id).value = S[id];
       toast("Saved. Reconnecting with the new settings…");
       setTimeout(refreshStatus, 1500); setTimeout(refreshStatus, 4000);
     } catch (e) { toast("❌ " + e.message, 4000); }
@@ -517,6 +514,20 @@ async function pageSettings() {
       $("#acc_pass").value = ""; toast("Login saved.");
     } catch (e) { toast("❌ " + e.message, 4000); }
   }
+}
+
+function arrCard(app, emoji, name, what, items) {
+  const button = app === "sonarr" ? "TV" : "Movie";
+  return `<div class="card">
+      <h2>${emoji} ${name} <span class="muted" style="font-weight:400">(optional)</span></h2>
+      <p class="sub">With an API key, finished ${what} from the <b>${button}</b> button go to ${name}, which renames the ${items} into your library. ${name} must have the same host folder mapped to <code>/data</code> as the torrent client. Without a key, ${button} works like the other buttons.</p>
+      <div class="grid2">
+        ${field(`${name} address`, `<input type="text" id="${app}_url">`)}
+        ${field("API key", `<div class="row"><input type="password" id="${app}_key" autocomplete="off" placeholder="Empty = ${name} off"><button class="btn" id="test_${app}">Test</button></div>`, `${name} → Settings → General → API Key.`)}
+        ${field(`Quality profile for new ${what === "TV" ? "shows" : "movies"}`, `<select id="${app}_profile_sel" class="hidden"></select><input type="text" id="${app}_profile">`)}
+      </div>
+      <div id="${app}Result"></div>
+    </div>`;
 }
 
 function renderPickedSummary(picked) {

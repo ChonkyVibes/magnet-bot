@@ -8,14 +8,14 @@
   <Support>https://forums.unraid.net/topic/201533-support-magnet-bot/</Support>
   <Project>https://github.com/ChonkyVibes/magnet-bot</Project>
   <License>MIT</License>
-  <Overview>Discord bot for qBittorrent or Deluge. Paste a magnet link in a Discord channel, click a button to say what it is (TV, Game, Software, Book, Audiobook, Unsorted), and the bot adds it to your torrent client with the matching save path. It pings you when it's done. Optional Sonarr integration imports finished TV into your library.[br][br][b]Setup:[/b] set the Data path below to the same host folder your torrent client has mapped to /data (e.g. /mnt/user/data), apply, then open the WebUI. You'll create a login and set up everything else there: the Discord bot (with a channel picker), your torrent client (with a Test button), folders (with a folder browser) and Sonarr. The WebUI also shows every download and the live log.[br][br]Upgrading from an older version? Your existing settings are carried over into the WebUI on first start.</Overview>
+  <Overview>Discord bot for qBittorrent or Deluge. Paste a magnet link in a Discord channel, click a button to say what it is (TV, Movie, Game, Software, Book, Audiobook, Unsorted), and the bot adds it to your torrent client with the matching save path. It pings you when it's done. Optional Sonarr and Radarr integration imports finished TV and movies into your library.[br][br][b]Setup:[/b] set the Data path below to the same host folder your torrent client has mapped to /data (e.g. /mnt/user/data), apply, then open the WebUI. You'll create a login and set up everything else there: the Discord bot (with a channel picker), your torrent client (with a Test button), folders (with a folder browser), Sonarr and Radarr. The WebUI also shows every download and the live log.[br][br]Upgrading from an older version? Your existing settings are carried over into the WebUI on first start.</Overview>
   <Category>Downloaders: Tools: Status:Stable</Category>
   <WebUI>http://[IP]:[PORT:8585]/</WebUI>
   <TemplateURL>https://raw.githubusercontent.com/ChonkyVibes/magnet-bot/main/unraid/magnet-bot.xml</TemplateURL>
   <Icon>https://raw.githubusercontent.com/ChonkyVibes/magnet-bot/main/unraid/icon.png</Icon>
   <ExtraParams/>
   <PostArgs/>
-  <Requires>qBittorrent or Deluge (2.x) with its WebUI enabled. Sonarr is optional.</Requires>
+  <Requires>qBittorrent or Deluge (2.x) with its WebUI enabled. Sonarr and Radarr are optional.</Requires>
   <Config Name="WebUI port" Target="8585" Default="8585" Mode="tcp" Description="Port for magnet-bot's web UI, where you set everything up." Type="Port" Display="always" Required="true" Mask="false">8585</Config>
   <Config Name="Data" Target="/data" Default="/mnt/user/data" Mode="rw" Description="The host folder your torrent client has mapped to /data, e.g. /mnt/user/data. Copy it from the torrent client's own /data path so both see the same files." Type="Path" Display="always" Required="true" Mask="false">/mnt/user/data</Config>
   <Config Name="Appdata" Target="/config" Default="/mnt/user/appdata/magnet-bot" Mode="rw" Description="Where the bot keeps its settings, history and state. To reset a forgotten web UI login, create an empty file called reset-login here and restart." Type="Path" Display="advanced" Required="true" Mask="false">/mnt/user/appdata/magnet-bot</Config>

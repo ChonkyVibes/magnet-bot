@@ -15,6 +15,7 @@ from pathlib import Path
 # kind -> (button label, emoji, qBittorrent category / Deluge label, default save path as the torrent client sees it)
 KINDS = {
     "tv": ("TV", "📺", "bot-tv", "/data/downloads/bot/tv"),
+    "movie": ("Movie", "🎬", "bot-movies", "/data/downloads/bot/movies"),
     "game": ("Game", "🎮", "bot-games", "/data/media/games"),
     "software": ("Software", "💾", "bot-software", "/data/media/software"),
     "book": ("Book", "📚", "bot-books", "/data/media/books"),
@@ -28,7 +29,7 @@ CLIENT_DEFAULTS = {
     "deluge": ("http://binhex-delugevpn:8112", "", "deluge"),
 }
 
-SECRET_FIELDS = ("discord_token", "torrent_pass", "sonarr_key")
+SECRET_FIELDS = ("discord_token", "torrent_pass", "sonarr_key", "radarr_key")
 
 DEFAULTS = {
     "discord_token": "",
@@ -41,6 +42,9 @@ DEFAULTS = {
     "sonarr_url": "http://binhex-sonarr:8989",
     "sonarr_key": "",
     "sonarr_profile": "HD - 720p/1080p",
+    "radarr_url": "http://binhex-radarr:7878",
+    "radarr_key": "",
+    "radarr_profile": "HD - 720p/1080p",
     "host_data_path": "/mnt/user/data",
     "paths": {kind: default for kind, (_, _, _, default) in KINDS.items()},
     "poll_seconds": 30,
@@ -76,6 +80,9 @@ def from_env(env=os.environ):
         sonarr_url=get("SONARR_URL").strip() or s["sonarr_url"],
         sonarr_key=get("SONARR_KEY").strip(),
         sonarr_profile=get("SONARR_PROFILE") or s["sonarr_profile"],
+        radarr_url=get("RADARR_URL").strip() or s["radarr_url"],
+        radarr_key=get("RADARR_KEY").strip(),
+        radarr_profile=get("RADARR_PROFILE") or s["radarr_profile"],
         host_data_path=get("HOST_DATA_PATH").strip() or s["host_data_path"],
     )
     for kind in KINDS:

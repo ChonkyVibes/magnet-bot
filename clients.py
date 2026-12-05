@@ -289,9 +289,10 @@ CLIENTS = {"qbittorrent": QBit, "deluge": Deluge}
 
 
 class Arr:
-    """Just enough of the Sonarr v3 API to add a series and import a finished download."""
+    """What Sonarr and Radarr share: the v3 API, a connection test and importing a finished download."""
 
-    name = "Sonarr"
+    name = ""
+    scan_command = ""
 
     def __init__(self, session, url, key, profile):
         self.session, self.url, self.key, self.profile = session, url.rstrip("/"), key, profile
@@ -301,7 +302,7 @@ class Arr:
             method, f"{self.url}/api/v3/{endpoint}", headers={"X-Api-Key": self.key}, **kwargs
         ) as r:
             if r.status == 401:
-                raise ConfigError("Sonarr rejected the API key.")
+                raise ConfigError(f"{self.name} rejected the API key.")
             if r.status >= 400:
                 raise RuntimeError(f"{self.name} {endpoint} returned {r.status}: {(await r.text())[:200]}")
             return await r.json(content_type=None)
@@ -309,7 +310,9 @@ class Arr:
     async def info(self):
         status = await self.api("GET", "system/status")
         if not isinstance(status, dict) or "version" not in status:
-            raise ConfigError(f"{self.url} doesn't look like Sonarr.")
+            raise ConfigError(f"{self.url} doesn't look like {self.name}.")
+        if status.get("appName") and status["appName"] != self.name:
+            raise ConfigError(f"{self.url} is {status['appName']}, not {self.name}.")
         profiles = await self.api("GET", "qualityprofile")
         roots = await self.api("GET", "rootfolder")
         return {
@@ -317,6 +320,28 @@ class Arr:
             "profiles": [p["name"] for p in profiles],
             "root_folders": [r["path"] for r in roots],
         }
+
+    async def _profile_and_root(self):
+        profiles = await self.api("GET", "qualityprofile")
+        roots = await self.api("GET", "rootfolder")
+        if not roots:
+            raise RuntimeError(f"{self.name} has no root folder set up")
+        profile = next((p["id"] for p in profiles if p["name"] == self.profile), profiles[0]["id"])
+        return profile, roots[0]["path"]
+
+    async def import_path(self, path):
+        cmd = await self.api("POST", "command", json={"name": self.scan_command, "path": path, "importMode": "Move"})
+        for _ in range(120):
+            await asyncio.sleep(5)
+            cmd = await self.api("GET", f"command/{cmd['id']}")
+            if cmd["status"] in ("completed", "failed", "aborted", "cancelled"):
+                return
+        raise RuntimeError(f"{self.name} import timed out")
+
+
+class Sonarr(Arr):
+    name = "Sonarr"
+    scan_command = "DownloadedEpisodesScan"
 
     async def find_or_add(self, release_name):
         """Return the library series a release belongs to, adding it (without searching) if needed."""
@@ -334,9 +359,7 @@ class Arr:
         if item.get("id"):
             return item
 
-        profiles = await self.api("GET", "qualityprofile")
-        item["qualityProfileId"] = next((p["id"] for p in profiles if p["name"] == self.profile), profiles[0]["id"])
-        item["rootFolderPath"] = (await self.api("GET", "rootfolder"))[0]["path"]
+        item["qualityProfileId"], item["rootFolderPath"] = await self._profile_and_root()
         item["monitored"] = True
         # Monitor nothing, so Sonarr doesn't go and grab the rest of the show on its own.
         item["seasonFolder"] = True
@@ -353,11 +376,36 @@ class Arr:
         log.info("%s: added %s", self.name, added["title"])
         return added
 
-    async def import_path(self, path):
-        cmd = await self.api("POST", "command", json={"name": "DownloadedEpisodesScan", "path": path, "importMode": "Move"})
-        for _ in range(120):
-            await asyncio.sleep(5)
-            cmd = await self.api("GET", f"command/{cmd['id']}")
-            if cmd["status"] in ("completed", "failed", "aborted", "cancelled"):
-                return
-        raise RuntimeError(f"{self.name} import timed out")
+
+class Radarr(Arr):
+    name = "Radarr"
+    scan_command = "DownloadedMoviesScan"
+
+    async def find_or_add(self, release_name):
+        """Return the library movie a release belongs to, adding it (without searching) if needed."""
+        parsed = await self.api("GET", "parse", params={"title": release_name})
+        if parsed.get("movie"):
+            return parsed["movie"]
+        info = parsed.get("parsedMovieInfo") or {}
+        title = (info.get("movieTitles") or [info.get("movieTitle") or ""])[0]
+        if not title:
+            raise RuntimeError(f"{self.name} couldn't work out the title from the name")
+        year = info.get("year") or 0
+        results = await self.api("GET", "movie/lookup", params={"term": f"{title} {year}" if year else title})
+        if not results:
+            raise RuntimeError(f"{self.name} found nothing matching '{title}'")
+        item = next((m for m in results if year and m.get("year") == year), results[0])
+        if item.get("id"):
+            return item
+
+        item["qualityProfileId"], item["rootFolderPath"] = await self._profile_and_root()
+        item["monitored"] = True
+        item["minimumAvailability"] = "released"
+        # Don't go searching: the bot already has the file.
+        item["addOptions"] = {"searchForMovie": False}
+        added = await self.api("POST", "movie", json=item)
+        log.info("%s: added %s (%s)", self.name, added["title"], added.get("year"))
+        return added
+
+
+ARRS = {"tv": Sonarr, "movie": Radarr}
