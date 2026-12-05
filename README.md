@@ -29,7 +29,7 @@ The bot knows a torrent is done when your client stops seeding it, so set a seed
 
 ## Install on Unraid
 
-Search **magnet-bot** in Community Apps, fill in the Discord token and channel ID, pick your torrent client, fill in that client's URL and login, and apply. All configuration lives in the template form; there's no `.env` file to deal with on Unraid.
+Search **magnet-bot** in Community Apps, fill in the Discord token and channel ID, pick your torrent client, fill in its URL and login, and apply. All configuration lives in the template form; there's no `.env` file to deal with on Unraid.
 
 Not showing up in search yet? Add it directly: Apps tab → gear icon (top right) → **Template Repositories** → paste `https://github.com/ChonkyVibes/magnet-bot` → save. It'll appear in your Apps search immediately, with the same install form.
 
@@ -57,13 +57,14 @@ docker run -d --name magnet-bot --restart unless-stopped \
 | `CHANNEL_IDS` | yes | | Channels to watch, comma separated |
 | `ALLOWED_USER_IDS` | | anyone | Users allowed to add torrents |
 | `TORRENT_CLIENT` | | `qbittorrent` | `qbittorrent` or `deluge` |
-| `QBIT_URL` | | `http://binhex-qbittorrentvpn:8080` | qBittorrent only |
-| `QBIT_USER` / `QBIT_PASS` | | `admin` / empty | qBittorrent WebUI login |
-| `DELUGE_URL` | | `http://binhex-delugevpn:8112` | Deluge only |
-| `DELUGE_PASS` | | `deluge` | Deluge WebUI password |
+| `TORRENT_URL` | | `http://binhex-qbittorrentvpn:8080` (qBittorrent), `http://binhex-delugevpn:8112` (Deluge) | Torrent client WebUI address |
+| `TORRENT_USER` | | `admin` | WebUI username (qBittorrent only) |
+| `TORRENT_PASS` | | empty (qBittorrent), `deluge` (Deluge) | WebUI password |
 | `SONARR_URL` | | `http://binhex-sonarr:8989` | |
 | `SONARR_KEY` | | empty (Sonarr off) | |
 | `SONARR_PROFILE` | | `HD - 720p/1080p` | Profile for newly added series |
 | `PATH_TV`, `PATH_GAME`, `PATH_SOFTWARE`, `PATH_BOOK`, `PATH_AUDIOBOOK`, `PATH_UNSORTED` | | see table above | Save path as your torrent client sees it, or `off` to hide the button |
 | `HOST_DATA_PATH` | | `/mnt/user/data` | Host folder behind `/data`, only for display |
 | `POLL_SECONDS` | | `30` | |
+
+The older `QBIT_URL` / `QBIT_USER` / `QBIT_PASS` and `DELUGE_URL` / `DELUGE_PASS` names still work; `TORRENT_*` wins when both are set.
