@@ -11,6 +11,7 @@ import json
 import logging
 import os
 import re
+import ssl
 from dataclasses import dataclass
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
@@ -65,6 +66,7 @@ ARRS = {
 HOST_DATA_PATH = os.environ.get("HOST_DATA_PATH", "/mnt/user/data").rstrip("/")
 STATE_FILE = Path(os.environ.get("STATE_FILE", "/config/state.json"))
 POLL_SECONDS = int(os.environ.get("POLL_SECONDS", "30"))
+SETUP_RETRY_SECONDS = 30
 TAG = "magnet-bot"
 
 # kind -> (button label, emoji, qBittorrent category / Deluge label, save path as the torrent client/Sonarr see it)
@@ -123,6 +125,34 @@ def save_state():
     tmp.replace(STATE_FILE)
 
 
+class ConfigError(RuntimeError):
+    """A problem with the settings (wrong URL, client or login) rather than a hiccup worth a traceback."""
+
+
+def explain(e):
+    """One line a person can act on, for errors talking to the torrent client."""
+    if isinstance(e, ConfigError):
+        return str(e)
+    where = f"{TORRENT_URL} (TORRENT_URL)"
+    if isinstance(e, aiohttp.ClientConnectorError):
+        # A plain-HTTP WebUI hangs up on an HTTPS handshake, which shows up as a reset or an SSL error.
+        if TORRENT_URL.startswith("https://") and (
+            isinstance(e, aiohttp.ClientSSLError) or isinstance(e.os_error, (ConnectionResetError, ssl.SSLError))
+        ):
+            return f"couldn't do HTTPS with {where}. If the WebUI doesn't have HTTPS turned on, use http:// instead."
+        return (
+            f"can't reach {where}: {e.os_error or e}. Check the address and port, that the torrent client is running, "
+            "and that both containers can see each other (same Docker network, or use the server's IP)."
+        )
+    if isinstance(e, aiohttp.ClientSSLError):
+        return f"HTTPS problem with {where}: {e}. If the WebUI doesn't have HTTPS turned on, use http:// instead."
+    if isinstance(e, (asyncio.TimeoutError, aiohttp.ServerTimeoutError)):
+        return f"{where} didn't answer in time. Check the address and that the torrent client is running."
+    if isinstance(e, aiohttp.ClientError):
+        return f"problem talking to {where}: {e}"
+    return str(e)
+
+
 @dataclass
 class Torrent:
     """What the bot needs to know about a torrent, whichever client it's in."""
@@ -151,9 +181,21 @@ class QBit:
             headers={"Referer": TORRENT_URL},
         ) as r:
             body = (await r.text()).strip()
+            if r.status == 404:
+                raise ConfigError(
+                    f"{TORRENT_URL} doesn't look like a qBittorrent WebUI (no login page there). "
+                    "Check TORRENT_URL, and that TORRENT_CLIENT matches the client you run."
+                )
+            if r.status == 403:
+                raise ConfigError(
+                    "qBittorrent refused the login (403). Too many failed logins get this IP banned for a while; "
+                    "check TORRENT_USER/TORRENT_PASS and try again later."
+                )
             # Older versions answer 200 "Ok.", newer ones 204 with no body.
-            if r.status >= 300 or body == "Fails." or not r.cookies:
-                raise RuntimeError(f"qBittorrent login failed ({r.status}): {body}")
+            if body == "Fails." or r.status == 401:
+                raise ConfigError("qBittorrent rejected the username or password (TORRENT_USER / TORRENT_PASS).")
+            if r.status >= 300 or not r.cookies:
+                raise ConfigError(f"qBittorrent login failed ({r.status}): {body[:200]}")
             sid = next(iter(r.cookies.values()))
             self.cookie = f"{sid.key}={sid.value}"
 
@@ -224,9 +266,17 @@ class Deluge:
         self._id += 1
         payload = {"method": method, "params": params, "id": self._id}
         async with self.session.post(f"{TORRENT_URL}/json", json=payload, headers={"Cookie": self.cookie or ""}) as r:
+            if 400 <= r.status < 500:  # a real Deluge WebUI answers /json with 200, even for errors
+                raise ConfigError(
+                    f"{TORRENT_URL} doesn't look like a Deluge WebUI ({r.status} from /json). "
+                    "Check TORRENT_URL, and that TORRENT_CLIENT matches the client you run."
+                )
             if r.status >= 300:
                 raise RuntimeError(f"Deluge WebUI error {r.status}: {(await r.text())[:200]}")
-            return r, await r.json(content_type=None)
+            try:
+                return r, await r.json(content_type=None)
+            except ValueError:
+                raise ConfigError(f"{TORRENT_URL} answered, but not like a Deluge WebUI. Check TORRENT_URL.") from None
 
     async def call(self, method, *params):
         """Call a Web API method, logging in again once if the session expired."""
@@ -246,7 +296,7 @@ class Deluge:
     async def login(self):
         r, body = await self._post("auth.login", [TORRENT_PASS])
         if body.get("result") is not True:
-            raise RuntimeError("Deluge login failed (check the WebUI password)")
+            raise ConfigError("Deluge rejected the WebUI password (TORRENT_PASS).")
         sid = r.cookies.get("_session_id")
         if sid:
             self.cookie = f"_session_id={sid.value}"
@@ -451,8 +501,15 @@ class Bot(discord.Client):
         global downloader, arrs
         session = aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=60))
         downloader = CLIENTS[TORRENT_CLIENT](session)
-        await downloader.setup()
-        log.info("using %s", downloader.name)
+        # Keep trying rather than crash: after a reboot the torrent client is often still starting.
+        while True:
+            try:
+                await downloader.setup()
+                break
+            except Exception as e:
+                log.error("%s: %s Retrying in %ss.", downloader.name, explain(e), SETUP_RETRY_SECONDS)
+                await asyncio.sleep(SETUP_RETRY_SECONDS)
+        log.info("connected to %s at %s", downloader.name, TORRENT_URL)
         arrs = {kind: Arr(session, kind) for kind in ARRS}
         poll.start()
 
@@ -519,8 +576,8 @@ async def finish(info_hash, entry, torrent):
 async def poll():
     try:
         torrents = await downloader.torrents(list(state))
-    except Exception:
-        log.exception("couldn't list torrents")
+    except Exception as e:
+        log.warning("couldn't list torrents in %s: %s", downloader.name, explain(e))
         return
     for info_hash, entry in list(state.items()):
         torrent = torrents.get(info_hash)
