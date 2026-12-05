@@ -6,14 +6,17 @@ LABEL org.opencontainers.image.title="magnet-bot" \
       org.opencontainers.image.licenses="MIT"
 
 ENV PYTHONUNBUFFERED=1 \
-    STATE_FILE=/config/state.json
+    CONFIG_DIR=/config \
+    WEBUI_PORT=8585
 
 WORKDIR /app
 COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
-COPY bot.py .
+COPY *.py ./
+COPY web ./web
 
 # Unraid's nobody:users, so files the bot touches stay owned like the rest of appdata.
 USER 99:100
 VOLUME /config
+EXPOSE 8585
 CMD ["python", "-u", "bot.py"]
