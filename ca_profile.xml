@@ -1,7 +1,7 @@
 <CommunityApplications>
     <!-- Required profile -->
     <Profile>
-      magnet-bot: a Discord bot for qBittorrent or Deluge. Paste a magnet link in a channel, pick what it is (TV, Game, Software, Book, Audiobook, Unsorted) with a button, and it's added to your torrent client with the matching save path. Optional Sonarr integration imports finished TV torrents straight into your library. Support in the forum thread below.
+      magnet-bot: a Discord bot for qBittorrent or Deluge. Paste a magnet link in a channel, pick what it is (TV, Game, Software, Book, Audiobook, Unsorted) with a button, and it's added to your torrent client with the matching save path. Set up from its own web UI, which also shows every download and the live log. Optional Sonarr integration imports finished TV torrents straight into your library. Support in the forum thread below.
     </Profile>
     <!-- Optional icon -->
     <Icon>https://raw.githubusercontent.com/ChonkyVibes/magnet-bot/main/unraid/icon.png</Icon>

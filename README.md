@@ -1,6 +1,6 @@
 # magnet-bot
 
-A Discord bot for qBittorrent or Deluge. Paste a magnet link in a channel, click a button to say what it is, and the bot adds it to your torrent client with a matching save path so it lands in the right folder. When the torrent finishes seeding, the bot pings you.
+A Discord bot for qBittorrent or Deluge. Paste a magnet link in a channel, click a button to say what it is, and the bot adds it to your torrent client with a matching save path so it lands in the right folder. When the torrent finishes seeding, the bot pings you. Everything is set up from a web UI, which also shows every download and the live log.
 
 | Button | qBittorrent category / Deluge label | Default save path |
 |---|---|---|
@@ -13,12 +13,40 @@ A Discord bot for qBittorrent or Deluge. Paste a magnet link in a channel, click
 
 With a Sonarr API key set, finished TV torrents are handed to Sonarr, which adds the series if needed (unmonitored, no searching) and imports the episodes into your library.
 
+## Install on Unraid
+
+1. Search **magnet-bot** in Community Apps.
+2. Set **Data** to the same host folder your torrent client has mapped to `/data` (usually `/mnt/user/data`). Apply.
+3. Open the **WebUI** (right-click the container → WebUI, or `http://<server-ip>:8585`). Create a login, then set everything up in **Settings**: each section has a test button, and folders have a browser.
+
+Not showing up in search yet? Add it directly: Apps tab → gear icon (top right) → **Template Repositories** → paste `https://github.com/ChonkyVibes/magnet-bot` → save.
+
+If your torrent client/Sonarr are on a custom Docker network, put magnet-bot on the same one so `http://binhex-qbittorrentvpn:8080` style names resolve. Otherwise use `http://<server-ip>:<port>`.
+
+**Upgrading from an older version?** Your old template settings (token, channels, client, paths…) are copied into the web UI on first start, so the bot keeps working. If the container's Edit page doesn't show the **WebUI port**, add a port `8585` → `8585` yourself. After that the old variables can be removed from the template; the web UI is the source of truth.
+
+## The web UI
+
+- **Activity:** every magnet the bot has handled: who posted it, what they picked, progress, where it landed, and whether Sonarr imported it.
+- **Settings:**
+  - **Discord:** paste the bot token and press *Check*. It shows the bot's name, warns if Message Content Intent is off, gives you an invite link, and lists your servers' channels as checkboxes.
+  - **Torrent client:** qBittorrent or Deluge, with a *Test connection* button that also tells you where the client saves by default (which is how it sees its folders).
+  - **Folders:** a save path per button with a folder browser, an on/off switch per button, and a warning when a path won't work.
+  - **Sonarr:** optional, with a *Test* button that fills in the quality profiles and shows Sonarr's library folders.
+  - **Web UI login:** change the login, or skip it on your LAN/Tailscale.
+- **Logs:** the bot's live log.
+
+Saving applies straight away; no container restart.
+
+**Forgot the login?** Create an empty file called `reset-login` in magnet-bot's appdata folder (`/mnt/user/appdata/magnet-bot`) and restart the container. You'll be asked to create a new one.
+
+Keep the web UI on your LAN or Tailscale; don't port-forward it.
+
 ## Discord setup
 
 1. Create an application at <https://discord.com/developers/applications>, open **Bot**, reset and copy the token.
 2. On the same page, turn on **Message Content Intent**.
-3. Under **OAuth2 > URL Generator**, tick `bot`, then the permissions *View Channels*, *Send Messages* and *Read Message History*. Open the URL and invite the bot to your server.
-4. In Discord, turn on Developer Mode (Settings > Advanced), then right-click the channel and choose **Copy Channel ID**.
+3. Paste the token into magnet-bot's Settings and press *Check*. Use *Add the bot to a server*, then tick the channels it should watch.
 
 ## Torrent client setup
 
@@ -27,64 +55,40 @@ The bot knows a torrent is done when your client stops seeding it, so set a seed
 - **qBittorrent:** WebUI on. Options > BitTorrent > Seeding Limits, with the action set to *Stop* (or *Pause* on older versions). The bot creates its categories itself.
 - **Deluge 2.x:** WebUI on, connected to its daemon. Preferences > Queue > Seeding Rotation, tick *Share Ratio Reached* and leave *Remove torrent* unticked so it pauses instead. The bot switches on the Label plugin and creates its labels itself; save paths are set on each torrent, so labels are just for show.
 
-## Install on Unraid
-
-Search **magnet-bot** in Community Apps, fill in the Discord token and channel ID, pick your torrent client, fill in its URL and login, and apply. All configuration lives in the template form; there's no `.env` file to deal with on Unraid.
-
-Not showing up in search yet? Add it directly: Apps tab → gear icon (top right) → **Template Repositories** → paste `https://github.com/ChonkyVibes/magnet-bot` → save. It'll appear in your Apps search immediately, with the same install form.
-
-- Set up the paths as below. This is the step people get wrong.
-- If your torrent client/Sonarr are on a custom Docker network, set this container's network to the same one so `http://binhex-qbittorrentvpn:8080` style names resolve. Otherwise use `http://<server-ip>:<port>`.
-
 ## Paths
 
 The bot hands each save path **straight to your torrent client**, so it has to be the path *as the torrent client sees it inside its container*, not the Unraid host path.
 
-Open your torrent client's container settings and find its `/data` mapping, e.g. **host `/mnt/user/data` → container `/data`** (the binhex and TRaSH-guides default). Then set magnet-bot up like this:
+Open your torrent client's container settings and find its `/data` mapping, e.g. **host `/mnt/user/data` → container `/data`** (the binhex and TRaSH-guides default). Then:
 
 | Setting | Value | Why |
 |---|---|---|
-| Data | host `/mnt/user/data` → container `/data` | Same files as the torrent client, at the same paths |
-| Host data path | `/mnt/user/data` | Only for showing friendly paths in Discord |
-| Save paths | `/data/media/games`, `/data/media/unsorted`, … | What the torrent client will save to |
-| TV save path (with Sonarr) | `/data/downloads/bot/tv` | A downloads folder, not your TV library; Sonarr moves it into the library |
+| Data (container setting) | host `/mnt/user/data` → container `/data` | Same files as the torrent client, at the same paths |
+| Host folder behind /data (web UI) | `/mnt/user/data` | Only for showing friendly paths |
+| Save paths (web UI) | `/data/media/games`, `/data/media/unsorted`, … | What the torrent client will save to |
+| TV save path, with Sonarr (web UI) | `/data/downloads/bot/tv` | A downloads folder, not your TV library; Sonarr moves it into the library |
 
 Common mistakes:
 
-- **Save paths like `/mnt/user/data/media/games`.** That folder doesn't exist inside the torrent client's container, so the download never gets moved out of the client's incomplete folder. The bot warns about this in its log at startup.
+- **Save paths like `/mnt/user/data/media/games`.** That folder doesn't exist inside the torrent client's container, so the download never gets moved out of the client's incomplete folder. The web UI warns about this next to the path.
 - **Sonarr can't see the files.** Sonarr needs the same host folder mapped to `/data` too. If Sonarr runs on another machine, leave the Sonarr key empty and TV works like the other buttons.
 
 The bot only creates and edits its own `bot-*` categories (qBittorrent) or labels (Deluge), so the categories Radarr/Sonarr/Seerr use are left alone.
 
 ## Run with Docker (without Unraid)
 
-Put the settings below in an env file (`.env.example` is a starting point) and hand it to Docker:
-
 ```sh
-cp .env.example .env   # fill it in
 docker run -d --name magnet-bot --restart unless-stopped \
-  --env-file .env \
+  -p 8585:8585 \
   -v /path/to/data:/data \
   -v /path/to/config:/config \
   ghcr.io/chonkyvibes/magnet-bot:latest
 ```
 
-## Settings
+Then open `http://<host>:8585` and set it up there.
 
-| Variable | Required | Default | |
-|---|---|---|---|
-| `DISCORD_TOKEN` | yes | | Bot token |
-| `CHANNEL_IDS` | yes | | Channels to watch, comma separated |
-| `ALLOWED_USER_IDS` | | anyone | Users allowed to add torrents |
-| `TORRENT_CLIENT` | | `qbittorrent` | `qbittorrent` or `deluge` |
-| `TORRENT_URL` | | `http://binhex-qbittorrentvpn:8080` (qBittorrent), `http://binhex-delugevpn:8112` (Deluge) | Torrent client WebUI address |
-| `TORRENT_USER` | | `admin` | WebUI username (qBittorrent only) |
-| `TORRENT_PASS` | | empty (qBittorrent), `deluge` (Deluge) | WebUI password |
-| `SONARR_URL` | | `http://binhex-sonarr:8989` | |
-| `SONARR_KEY` | | empty (Sonarr off) | |
-| `SONARR_PROFILE` | | `HD - 720p/1080p` | Profile for newly added series |
-| `PATH_TV`, `PATH_GAME`, `PATH_SOFTWARE`, `PATH_BOOK`, `PATH_AUDIOBOOK`, `PATH_UNSORTED` | | see table above | Save path as your torrent client sees it (see [Paths](#paths)), or `off` to hide the button |
-| `HOST_DATA_PATH` | | `/mnt/user/data` | Host folder behind `/data`, only for display |
-| `POLL_SECONDS` | | `30` | |
+### Environment variables (optional)
 
-The older `QBIT_URL` / `QBIT_USER` / `QBIT_PASS` and `DELUGE_URL` / `DELUGE_PASS` names still work; `TORRENT_*` wins when both are set.
+Only read on the **first start**, to fill in the web UI's settings (handy for scripted installs and for upgrades from older versions). After that, `/config/settings.json` is the source of truth. `.env.example` lists them: `DISCORD_TOKEN`, `CHANNEL_IDS`, `ALLOWED_USER_IDS`, `TORRENT_CLIENT`, `TORRENT_URL`, `TORRENT_USER`, `TORRENT_PASS` (or the older `QBIT_*` / `DELUGE_*` names), `SONARR_URL`, `SONARR_KEY`, `SONARR_PROFILE`, `PATH_TV` … `PATH_UNSORTED`, `HOST_DATA_PATH`, `POLL_SECONDS`.
+
+`WEBUI_PORT` (default `8585`) is read on every start.
