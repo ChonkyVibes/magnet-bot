@@ -18,6 +18,10 @@ from engine import Engine, LogBuffer
 from settings import Store
 from web import WebUI
 
+# Unraid convention (and what binhex containers do): files and folders the bot creates stay writable
+# for everyone, so they can be changed over SMB. settings.json is still locked down to 600 on its own.
+os.umask(int(os.environ.get("UMASK", "000"), 8))
+
 CONFIG_DIR = os.environ.get("CONFIG_DIR", "/config")
 PORT = int(os.environ.get("WEBUI_PORT", "8585"))
 
