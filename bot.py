@@ -554,6 +554,27 @@ if not CHANNEL_IDS:
 if not KINDS:
     raise SystemExit("Every PATH_* is set to off, so there's nothing to pick from.")
 
+
+def check_save_paths():
+    """Warn about save paths that are probably Unraid host paths instead of paths inside the containers.
+
+    The bot's Data mount should be the same host folder the torrent client has at /data, so a save path
+    the client can use exists (or can be created) under a folder the bot can see too.
+    """
+    for kind, (label, _, _, path) in KINDS.items():
+        folder = Path(path)
+        while not folder.exists():
+            folder = folder.parent
+        if str(folder) in ("/", "/mnt"):
+            log.warning(
+                "%s save path %s doesn't exist inside the containers. Save paths are folders as your torrent "
+                "client sees them, normally under /data (e.g. /data/media/%s), not host paths like /mnt/user/...",
+                label, path, kind,
+            )
+
+
+check_save_paths()
+
 state = load_state()
 downloader = None
 arrs = {}

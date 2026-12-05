@@ -33,8 +33,28 @@ Search **magnet-bot** in Community Apps, fill in the Discord token and channel I
 
 Not showing up in search yet? Add it directly: Apps tab → gear icon (top right) → **Template Repositories** → paste `https://github.com/ChonkyVibes/magnet-bot` → save. It'll appear in your Apps search immediately, with the same install form.
 
-- The **Data** path must be the same host folder that your torrent client (and Sonarr) see as `/data`. The bot passes those paths straight to them.
+- Set up the paths as below. This is the step people get wrong.
 - If your torrent client/Sonarr are on a custom Docker network, set this container's network to the same one so `http://binhex-qbittorrentvpn:8080` style names resolve. Otherwise use `http://<server-ip>:<port>`.
+
+## Paths
+
+The bot hands each save path **straight to your torrent client**, so it has to be the path *as the torrent client sees it inside its container*, not the Unraid host path.
+
+Open your torrent client's container settings and find its `/data` mapping, e.g. **host `/mnt/user/data` → container `/data`** (the binhex and TRaSH-guides default). Then set magnet-bot up like this:
+
+| Setting | Value | Why |
+|---|---|---|
+| Data | host `/mnt/user/data` → container `/data` | Same files as the torrent client, at the same paths |
+| Host data path | `/mnt/user/data` | Only for showing friendly paths in Discord |
+| Save paths | `/data/media/games`, `/data/media/unsorted`, … | What the torrent client will save to |
+| TV save path (with Sonarr) | `/data/downloads/bot/tv` | A downloads folder, not your TV library; Sonarr moves it into the library |
+
+Common mistakes:
+
+- **Save paths like `/mnt/user/data/media/games`.** That folder doesn't exist inside the torrent client's container, so the download never gets moved out of the client's incomplete folder. The bot warns about this in its log at startup.
+- **Sonarr can't see the files.** Sonarr needs the same host folder mapped to `/data` too. If Sonarr runs on another machine, leave the Sonarr key empty and TV works like the other buttons.
+
+The bot only creates and edits its own `bot-*` categories (qBittorrent) or labels (Deluge), so the categories Radarr/Sonarr/Seerr use are left alone.
 
 ## Run with Docker (without Unraid)
 
@@ -63,7 +83,7 @@ docker run -d --name magnet-bot --restart unless-stopped \
 | `SONARR_URL` | | `http://binhex-sonarr:8989` | |
 | `SONARR_KEY` | | empty (Sonarr off) | |
 | `SONARR_PROFILE` | | `HD - 720p/1080p` | Profile for newly added series |
-| `PATH_TV`, `PATH_GAME`, `PATH_SOFTWARE`, `PATH_BOOK`, `PATH_AUDIOBOOK`, `PATH_UNSORTED` | | see table above | Save path as your torrent client sees it, or `off` to hide the button |
+| `PATH_TV`, `PATH_GAME`, `PATH_SOFTWARE`, `PATH_BOOK`, `PATH_AUDIOBOOK`, `PATH_UNSORTED` | | see table above | Save path as your torrent client sees it (see [Paths](#paths)), or `off` to hide the button |
 | `HOST_DATA_PATH` | | `/mnt/user/data` | Host folder behind `/data`, only for display |
 | `POLL_SECONDS` | | `30` | |
 
