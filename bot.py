@@ -1,8 +1,8 @@
-"""Discord bot: paste a magnet link, pick what it is, and it goes into qBittorrent.
+"""Discord bot: paste a magnet link, pick what it is, and it goes into qBittorrent or Deluge.
 
-Games, software, books and unsorted downloads land straight in their folders via
-qBittorrent categories. TV is handed to Sonarr (if configured) once seeding stops, so it gets
-renamed into your media library.
+Games, software, books and unsorted downloads land straight in their folders (qBittorrent
+categories, or a save path plus label in Deluge). TV is handed to Sonarr (if configured) once
+seeding stops, so it gets renamed into your media library.
 """
 
 import asyncio
@@ -11,6 +11,7 @@ import json
 import logging
 import os
 import re
+from dataclasses import dataclass
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
@@ -29,9 +30,13 @@ def _ids(name):
 DISCORD_TOKEN = os.environ["DISCORD_TOKEN"]
 CHANNEL_IDS = _ids("CHANNEL_IDS")
 ALLOWED_USER_IDS = _ids("ALLOWED_USER_IDS")
-QBIT_URL = os.environ.get("QBIT_URL", "http://binhex-qbittorrentvpn:8080").rstrip("/")
+TORRENT_CLIENT = (os.environ.get("TORRENT_CLIENT", "").strip().lower() or "qbittorrent")
+QBIT_URL = (os.environ.get("QBIT_URL", "") or "http://binhex-qbittorrentvpn:8080").rstrip("/")
 QBIT_USER = os.environ.get("QBIT_USER", "admin")
 QBIT_PASS = os.environ.get("QBIT_PASS", "")
+DELUGE_URL = (os.environ.get("DELUGE_URL", "") or "http://binhex-delugevpn:8112").rstrip("/")
+# Deluge's out-of-the-box WebUI password is "deluge".
+DELUGE_PASS = os.environ.get("DELUGE_PASS", "") or "deluge"
 SONARR_KEY = os.environ.get("SONARR_KEY", "")
 # TV only goes through Sonarr when an API key is set; otherwise it's a plain category like the rest.
 ARRS = {
@@ -48,7 +53,7 @@ STATE_FILE = Path(os.environ.get("STATE_FILE", "/config/state.json"))
 POLL_SECONDS = int(os.environ.get("POLL_SECONDS", "30"))
 TAG = "magnet-bot"
 
-# kind -> (button label, emoji, qBittorrent category, save path as qBittorrent/Sonarr see it)
+# kind -> (button label, emoji, qBittorrent category / Deluge label, save path as the torrent client/Sonarr see it)
 # Each save path can be overridden with e.g. PATH_TV=/data/torrents/tv; set it to "off" to hide that button.
 _DEFAULT_KINDS = {
     "tv": ("TV", "📺", "bot-tv", "/data/downloads/bot/tv"),
@@ -66,8 +71,6 @@ for _kind, (_label, _emoji, _category, _path) in _DEFAULT_KINDS.items():
 
 MAGNET_RE = re.compile(r"magnet:\?[^\s<>]+", re.IGNORECASE)
 VIDEO_EXTS = {".mkv", ".mp4", ".avi", ".m4v", ".ts", ".mov", ".wmv"}
-FINISHED_STATES = {"stoppedUP", "pausedUP"}
-FAILED_STATES = {"error", "missingFiles"}
 
 
 def magnet_info(magnet):
@@ -106,7 +109,23 @@ def save_state():
     tmp.replace(STATE_FILE)
 
 
+@dataclass
+class Torrent:
+    """What the bot needs to know about a torrent, whichever client it's in."""
+
+    id: str  # the client's own ID, used to remove it
+    name: str
+    state: str  # the client's own state name, only shown to people
+    done: bool  # finished downloading and stopped seeding
+    failed: bool
+    content_path: str  # the torrent's file or top folder, as the client sees it
+
+
 class QBit:
+    name = "qBittorrent"
+    FINISHED_STATES = {"stoppedUP", "pausedUP"}
+    FAILED_STATES = {"error", "missingFiles"}
+
     def __init__(self, session):
         self.session = session
         self.cookie = None
@@ -135,14 +154,15 @@ class QBit:
                     continue
                 return r.status, body
 
-    async def ensure_categories(self):
+    async def setup(self):
+        await self.login()
         for _, _, category, path in KINDS.values():
             data = {"category": category, "savePath": path}
             status, _ = await self.request("POST", "torrents/createCategory", data=data)
             if status == 409:
                 await self.request("POST", "torrents/editCategory", data=data)
 
-    async def add(self, magnet, category):
+    async def add(self, magnet, category, path):
         data = {"urls": magnet, "category": category, "tags": TAG, "autoTMM": "true"}
         status, body = await self.request("POST", "torrents/add", data=data)
         if body.strip() == "Fails.":
@@ -150,16 +170,152 @@ class QBit:
         if status >= 300:
             raise RuntimeError(f"qBittorrent error {status}: {body.strip()}")
 
-    async def torrents(self):
+    async def torrents(self, hashes):
         status, body = await self.request("GET", "torrents/info", params={"tag": TAG})
         if status != 200:
             raise RuntimeError(f"qBittorrent error {status}: {body.strip()}")
-        return {t["hash"]: t for t in json.loads(body)}
+        # Keyed by the v1 info hash from the magnet link. For hybrid v1+v2 torrents qBittorrent's own
+        # ID is the truncated v2 hash instead, so that's kept separately for removing it.
+        return {
+            (t.get("infohash_v1") or t["hash"]).lower(): Torrent(
+                id=t["hash"],
+                name=t["name"],
+                state=t["state"],
+                done=t["progress"] >= 1 and t["state"] in self.FINISHED_STATES,
+                failed=t["state"] in self.FAILED_STATES,
+                content_path=t["content_path"],
+            )
+            for t in json.loads(body)
+        }
 
     async def delete(self, info_hash, delete_files):
         await self.request(
             "POST", "torrents/delete", data={"hashes": info_hash, "deleteFiles": "true" if delete_files else "false"}
         )
+
+
+class Deluge:
+    """Deluge through its WebUI's JSON-RPC API (Deluge 2.x)."""
+
+    name = "Deluge"
+    FIELDS = ["name", "state", "progress", "save_path", "files"]
+
+    def __init__(self, session):
+        self.session = session
+        self.cookie = None
+        self.labels = False
+        self._id = 0
+
+    async def _post(self, method, params):
+        self._id += 1
+        payload = {"method": method, "params": params, "id": self._id}
+        async with self.session.post(f"{DELUGE_URL}/json", json=payload, headers={"Cookie": self.cookie or ""}) as r:
+            if r.status >= 300:
+                raise RuntimeError(f"Deluge WebUI error {r.status}: {(await r.text())[:200]}")
+            return r, await r.json(content_type=None)
+
+    async def call(self, method, *params):
+        """Call a Web API method, logging in again once if the session expired."""
+        for retry in (True, False):
+            _, body = await self._post(method, list(params))
+            error = body.get("error")
+            if not error:
+                return body.get("result")
+            if error.get("code") == 1 and retry:  # 1 = not authenticated
+                await self.login()
+                continue
+            message = str(error.get("message", error))
+            # Daemon errors arrive wrapped in a Twisted Failure dump; keep just the readable part.
+            found = re.search(r"<class '[\w.]+'>: (.+)", message)
+            raise RuntimeError(f"Deluge: {(found.group(1) if found else message).strip()}")
+
+    async def login(self):
+        r, body = await self._post("auth.login", [DELUGE_PASS])
+        if body.get("result") is not True:
+            raise RuntimeError("Deluge login failed (check the WebUI password)")
+        sid = r.cookies.get("_session_id")
+        if sid:
+            self.cookie = f"_session_id={sid.value}"
+        await self.connect()
+
+    async def connect(self):
+        """The WebUI is only a front end; make sure it's talking to a Deluge daemon."""
+        if await self.call("web.connected"):
+            return
+        hosts = await self.call("web.get_hosts")
+        if not hosts:
+            raise RuntimeError("Deluge WebUI has no daemon set up in its Connection Manager")
+        await self.call("web.connect", hosts[0][0])
+        for _ in range(10):
+            if await self.call("web.connected"):
+                await self.wait_for("core.get_enabled_plugins")
+                return
+            await asyncio.sleep(1)
+        raise RuntimeError("Deluge WebUI couldn't connect to its daemon (check the Connection Manager)")
+
+    async def wait_for(self, method, *params):
+        """Call a daemon method, giving a freshly connected WebUI a moment to learn the daemon's methods."""
+        for _ in range(20):
+            try:
+                return await self.call(method, *params)
+            except RuntimeError as e:
+                if "Unknown method" not in str(e):
+                    raise
+            await asyncio.sleep(0.5)
+        raise RuntimeError(f"Deluge WebUI isn't getting answers from its daemon ({method} unavailable). Is deluged running?")
+
+    async def setup(self):
+        await self.login()
+        # Labels are just for show in Deluge (save paths are set per torrent), so don't fail without them.
+        try:
+            if "Label" not in await self.call("core.get_enabled_plugins"):
+                await self.call("core.enable_plugin", "Label")
+                # The WebUI only learns the plugin's methods when it (re)connects to the daemon.
+                await self.call("web.disconnect")
+                await self.connect()
+            existing = set(await self.wait_for("label.get_labels"))
+            for _, _, label, _ in KINDS.values():
+                if label not in existing:
+                    await self.call("label.add", label)
+            self.labels = True
+        except Exception as e:
+            log.warning("couldn't set up Deluge labels, carrying on without them: %s", e)
+
+    async def add(self, magnet, label, path):
+        torrent_id = await self.call("core.add_torrent_magnet", magnet, {"download_location": path})
+        if not torrent_id:
+            raise RuntimeError("Deluge refused it (is it already added?)")
+        if self.labels:
+            try:
+                await self.call("label.set_torrent", torrent_id, label)
+            except Exception as e:
+                log.warning("couldn't label %s: %s", torrent_id, e)
+
+    async def torrents(self, hashes):
+        if not hashes:
+            return {}
+        found = await self.call("core.get_torrents_status", {"id": list(hashes)}, self.FIELDS)
+        result = {}
+        for info_hash, t in found.items():
+            files = t.get("files") or []
+            # A torrent's files all sit under one top-level name: the single file, or the torrent's folder.
+            top = files[0]["path"].split("/")[0] if files else t["name"]
+            result[info_hash] = Torrent(
+                id=info_hash,
+                name=t["name"],
+                state=t["state"],
+                # Deluge pauses a torrent when it hits its seeding ratio/time limit.
+                done=t["progress"] >= 100 and t["state"] == "Paused",
+                failed=t["state"] == "Error",
+                content_path=f"{t['save_path'].rstrip('/')}/{top}",
+            )
+        return result
+
+    async def delete(self, info_hash, delete_files):
+        await self.call("core.remove_torrent", info_hash, delete_files)
+
+
+CLIENTS = {"qbittorrent": QBit, "deluge": Deluge}
 
 
 class Arr:
@@ -244,11 +400,11 @@ class KindPicker(discord.ui.View):
 
     def picked(self, kind):
         async def callback(interaction):
-            label, emoji, category, _ = KINDS[kind]
+            label, emoji, category, path = KINDS[kind]
             self.stop()
             try:
                 info_hash, _ = magnet_info(self.magnet)
-                await qbit.add(self.magnet, category)
+                await downloader.add(self.magnet, category, path)
             except Exception as e:
                 await interaction.response.edit_message(content=f"❌ Couldn't add **{self.name}**: {e}", view=None)
                 return
@@ -278,11 +434,11 @@ class KindPicker(discord.ui.View):
 
 class Bot(discord.Client):
     async def setup_hook(self):
-        global qbit, arrs
+        global downloader, arrs
         session = aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=60))
-        qbit = QBit(session)
-        await qbit.login()
-        await qbit.ensure_categories()
+        downloader = CLIENTS[TORRENT_CLIENT](session)
+        await downloader.setup()
+        log.info("using %s", downloader.name)
         arrs = {kind: Arr(session, kind) for kind in ARRS}
         poll.start()
 
@@ -319,36 +475,36 @@ async def finish(info_hash, entry, torrent):
     """Sort a torrent that has finished seeding and return the message to send."""
     kind = entry["kind"]
     label, emoji, _, _ = KINDS.get(kind, _DEFAULT_KINDS[kind])
-    name = discord.utils.escape_markdown(torrent["name"])
-    path = torrent["content_path"]
+    name = discord.utils.escape_markdown(torrent.name)
+    path = torrent.content_path
 
     if kind not in arrs:
-        await qbit.delete(info_hash, delete_files=False)
+        await downloader.delete(torrent.id, delete_files=False)
         return f"{emoji} **{name}** is done → `{host_path(path)}`"
 
     arr = arrs[kind]
     try:
-        item = await arr.find_or_add(torrent["name"])
+        item = await arr.find_or_add(torrent.name)
         await arr.import_path(path)
         left = leftover_videos(path)
         if left:
             raise RuntimeError(f"{len(left)} video file(s) weren't imported")
     except Exception as e:
-        log.exception("%s import failed for %s", arr.name, torrent["name"])
-        await qbit.delete(info_hash, delete_files=False)
+        log.exception("%s import failed for %s", arr.name, torrent.name)
+        await downloader.delete(torrent.id, delete_files=False)
         return (
             f"⚠️ **{name}** downloaded, but {arr.name} couldn't import it ({e}). "
             f"It's in `{host_path(path)}`; use Manual Import in {arr.name}."
         )
     # The videos were moved into the library; only extras like .nfo and samples remain.
-    await qbit.delete(info_hash, delete_files=True)
+    await downloader.delete(torrent.id, delete_files=True)
     return f"{emoji} **{discord.utils.escape_markdown(item['title'])}** is in the library now."
 
 
 @tasks.loop(seconds=POLL_SECONDS)
 async def poll():
     try:
-        torrents = await qbit.torrents()
+        torrents = await downloader.torrents(list(state))
     except Exception:
         log.exception("couldn't list torrents")
         return
@@ -363,9 +519,9 @@ async def poll():
         if not entry.get("seen"):
             entry["seen"] = True
             save_state()
-        if torrent["state"] in FAILED_STATES:
-            await notify(entry, f"❌ **{entry['name']}** failed in qBittorrent ({torrent['state']}).")
-        elif torrent["progress"] >= 1 and torrent["state"] in FINISHED_STATES:
+        if torrent.failed:
+            await notify(entry, f"❌ **{entry['name']}** failed in {downloader.name} ({torrent.state}).")
+        elif torrent.done:
             try:
                 await notify(entry, await finish(info_hash, entry, torrent))
             except Exception:
@@ -377,13 +533,15 @@ async def poll():
         save_state()
 
 
+if TORRENT_CLIENT not in CLIENTS:
+    raise SystemExit(f"TORRENT_CLIENT must be one of: {', '.join(CLIENTS)} (got {TORRENT_CLIENT!r}).")
 if not CHANNEL_IDS:
     raise SystemExit("Set CHANNEL_IDS to the Discord channel(s) the bot should watch.")
 if not KINDS:
     raise SystemExit("Every PATH_* is set to off, so there's nothing to pick from.")
 
 state = load_state()
-qbit = None
+downloader = None
 arrs = {}
 intents = discord.Intents.default()
 intents.message_content = True

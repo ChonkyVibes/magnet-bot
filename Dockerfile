@@ -1,7 +1,7 @@
 FROM python:3.12-slim
 
 LABEL org.opencontainers.image.title="magnet-bot" \
-      org.opencontainers.image.description="Discord bot: paste a magnet link, pick what it is, and it goes into qBittorrent (TV via Sonarr)." \
+      org.opencontainers.image.description="Discord bot: paste a magnet link, pick what it is, and it goes into qBittorrent or Deluge (TV via Sonarr)." \
       org.opencontainers.image.source="https://github.com/ChonkyVibes/magnet-bot" \
       org.opencontainers.image.licenses="MIT"
 
