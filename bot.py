@@ -31,12 +31,26 @@ DISCORD_TOKEN = os.environ["DISCORD_TOKEN"]
 CHANNEL_IDS = _ids("CHANNEL_IDS")
 ALLOWED_USER_IDS = _ids("ALLOWED_USER_IDS")
 TORRENT_CLIENT = (os.environ.get("TORRENT_CLIENT", "").strip().lower() or "qbittorrent")
-QBIT_URL = (os.environ.get("QBIT_URL", "") or "http://binhex-qbittorrentvpn:8080").rstrip("/")
-QBIT_USER = os.environ.get("QBIT_USER", "admin")
-QBIT_PASS = os.environ.get("QBIT_PASS", "")
-DELUGE_URL = (os.environ.get("DELUGE_URL", "") or "http://binhex-delugevpn:8112").rstrip("/")
-# Deluge's out-of-the-box WebUI password is "deluge".
-DELUGE_PASS = os.environ.get("DELUGE_PASS", "") or "deluge"
+
+
+def _setting(name, legacy, default):
+    """TORRENT_* wins; the older per-client name (QBIT_URL, DELUGE_PASS...) still works for existing installs."""
+    for key in (name, legacy):
+        value = os.environ.get(key, "")
+        if value.strip():
+            return value
+    return default
+
+
+# The WebUI address and login of whichever client TORRENT_CLIENT picks.
+_LEGACY = {"qbittorrent": "QBIT", "deluge": "DELUGE"}.get(TORRENT_CLIENT, "")
+_DEFAULTS = {  # client -> (URL, username, password); Deluge's WebUI has no username and defaults to "deluge"
+    "qbittorrent": ("http://binhex-qbittorrentvpn:8080", "admin", ""),
+    "deluge": ("http://binhex-delugevpn:8112", "", "deluge"),
+}.get(TORRENT_CLIENT, ("", "", ""))
+TORRENT_URL = _setting("TORRENT_URL", f"{_LEGACY}_URL", _DEFAULTS[0]).strip().rstrip("/")
+TORRENT_USER = _setting("TORRENT_USER", f"{_LEGACY}_USER", _DEFAULTS[1])
+TORRENT_PASS = _setting("TORRENT_PASS", f"{_LEGACY}_PASS", _DEFAULTS[2])
 SONARR_KEY = os.environ.get("SONARR_KEY", "")
 # TV only goes through Sonarr when an API key is set; otherwise it's a plain category like the rest.
 ARRS = {
@@ -132,9 +146,9 @@ class QBit:
 
     async def login(self):
         async with self.session.post(
-            f"{QBIT_URL}/api/v2/auth/login",
-            data={"username": QBIT_USER, "password": QBIT_PASS},
-            headers={"Referer": QBIT_URL},
+            f"{TORRENT_URL}/api/v2/auth/login",
+            data={"username": TORRENT_USER, "password": TORRENT_PASS},
+            headers={"Referer": TORRENT_URL},
         ) as r:
             body = (await r.text()).strip()
             # Older versions answer 200 "Ok.", newer ones 204 with no body.
@@ -146,8 +160,8 @@ class QBit:
     async def request(self, method, endpoint, **kwargs):
         """Call the Web API, logging in again once if the session expired. Returns (status, body)."""
         for retry in (True, False):
-            headers = {"Referer": QBIT_URL, "Cookie": self.cookie or ""}
-            async with self.session.request(method, f"{QBIT_URL}/api/v2/{endpoint}", headers=headers, **kwargs) as r:
+            headers = {"Referer": TORRENT_URL, "Cookie": self.cookie or ""}
+            async with self.session.request(method, f"{TORRENT_URL}/api/v2/{endpoint}", headers=headers, **kwargs) as r:
                 body = await r.text()
                 if r.status in (401, 403) and retry:
                     await self.login()
@@ -209,7 +223,7 @@ class Deluge:
     async def _post(self, method, params):
         self._id += 1
         payload = {"method": method, "params": params, "id": self._id}
-        async with self.session.post(f"{DELUGE_URL}/json", json=payload, headers={"Cookie": self.cookie or ""}) as r:
+        async with self.session.post(f"{TORRENT_URL}/json", json=payload, headers={"Cookie": self.cookie or ""}) as r:
             if r.status >= 300:
                 raise RuntimeError(f"Deluge WebUI error {r.status}: {(await r.text())[:200]}")
             return r, await r.json(content_type=None)
@@ -230,7 +244,7 @@ class Deluge:
             raise RuntimeError(f"Deluge: {(found.group(1) if found else message).strip()}")
 
     async def login(self):
-        r, body = await self._post("auth.login", [DELUGE_PASS])
+        r, body = await self._post("auth.login", [TORRENT_PASS])
         if body.get("result") is not True:
             raise RuntimeError("Deluge login failed (check the WebUI password)")
         sid = r.cookies.get("_session_id")
