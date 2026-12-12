@@ -45,7 +45,23 @@ def read_session(secret, value):
     return username
 
 
+# Set by reverse proxies (nginx/SWAG/NPM/Traefik/Caddy) and Cloudflare. When one is present the
+# connecting IP is the proxy's, not the visitor's, so it says nothing about where they really are.
+PROXY_HEADERS = ("X-Forwarded-For", "X-Real-IP", "Forwarded", "CF-Connecting-IP", "True-Client-IP")
+
+# Failed-login throttle: after MAX_FAILS wrong logins from one IP within LOCKOUT_SECONDS,
+# that IP is refused until the window passes.
+MAX_FAILS = 5
+LOCKOUT_SECONDS = 15 * 60
+
+
+def is_proxied(request):
+    return any(h in request.headers for h in PROXY_HEADERS)
+
+
 def is_local(request):
+    if is_proxied(request):
+        return False
     try:
         ip = ipaddress.ip_address(request.remote or "")
     except ValueError:
@@ -54,9 +70,44 @@ def is_local(request):
     return ip.is_private or ip.is_loopback or ip in ipaddress.ip_network("100.64.0.0/10")
 
 
+class LoginThrottle:
+    """Remembers recent failed logins per IP, in memory (a restart clears it)."""
+
+    def __init__(self, max_fails=MAX_FAILS, window=LOCKOUT_SECONDS):
+        self.max_fails, self.window = max_fails, window
+        self.fails = {}  # ip -> [timestamps]
+
+    def _recent(self, ip, now):
+        stamps = [t for t in self.fails.get(ip, []) if now - t < self.window]
+        if stamps:
+            self.fails[ip] = stamps
+        else:
+            self.fails.pop(ip, None)
+        return stamps
+
+    def retry_after(self, ip, now=None):
+        """Seconds until this IP may try again, or 0 if it isn't locked out."""
+        now = now or time.time()
+        stamps = self._recent(ip, now)
+        if len(stamps) < self.max_fails:
+            return 0
+        return max(1, int(stamps[0] + self.window - now))
+
+    def failed(self, ip, now=None):
+        now = now or time.time()
+        self._recent(ip, now)
+        self.fails.setdefault(ip, []).append(now)
+        if len(self.fails) > 10_000:  # don't let a flood of IPs eat memory
+            self.fails.clear()
+
+    def succeeded(self, ip):
+        self.fails.pop(ip, None)
+
+
 class WebUI:
     def __init__(self, store, engine, logs):
         self.store, self.engine, self.logs = store, engine, logs
+        self.throttle = LoginThrottle()
         self.app = web.Application(middlewares=[self.auth_middleware])
         r = self.app.router
         r.add_get("/", self.index)
@@ -127,15 +178,25 @@ class WebUI:
         return response
 
     async def login(self, request):
+        ip = request.remote or "?"
+        wait = self.throttle.retry_after(ip)
+        if wait:
+            minutes = max(1, round(wait / 60))
+            return web.json_response(
+                {"error": f"Too many wrong logins. Try again in about {minutes} minute{'s' if minutes != 1 else ''}."},
+                status=429, headers={"Retry-After": str(wait)},
+            )
         body = await request.json()
         auth = self.store.data["auth"]
         if (body.get("username") or "").strip() == auth["username"] and cfg.check_password(
             body.get("password") or "", auth["password_hash"]
         ):
+            self.throttle.succeeded(ip)
             response = web.json_response({"ok": True})
             self._set_cookie(response, auth["username"], request)
             return response
-        log.warning("failed web UI login from %s", request.remote)
+        self.throttle.failed(ip)
+        log.warning("failed web UI login from %s", ip)
         await asyncio.sleep(1)
         return web.json_response({"error": "Wrong username or password."}, status=401)
 

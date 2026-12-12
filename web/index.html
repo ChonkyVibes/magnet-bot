@@ -381,7 +381,7 @@ async function pageSettings() {
         ${field("New password", `<input type="password" id="acc_pass" autocomplete="new-password" placeholder="Leave empty to keep">`)}
       </div>
       <div class="field"><label class="row" style="gap:8px;font-weight:400"><input type="checkbox" id="acc_local"> Don't ask for the login on my local network (LAN and Tailscale)</label>
-        <div class="hint">Don't turn this on if you put magnet-bot behind a reverse proxy. Forgot the login? Create an empty file called <code>reset-login</code> in magnet-bot's appdata folder and restart the container.</div></div>
+        <div class="hint">Requests that come through a reverse proxy or Cloudflare always need the login, even with this on. Forgot the login? Create an empty file called <code>reset-login</code> in magnet-bot's appdata folder and restart the container.</div></div>
       <div class="field"><button class="btn" id="saveAccount">Save login</button></div>
     </div>
 

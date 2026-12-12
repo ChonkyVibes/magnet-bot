@@ -41,7 +41,7 @@ Saving applies straight away; no container restart.
 
 **Forgot the login?** Create an empty file called `reset-login` in magnet-bot's appdata folder (`/mnt/user/appdata/magnet-bot`) and restart the container. You'll be asked to create a new one.
 
-Keep the web UI on your LAN or Tailscale; don't port-forward it.
+Keep the web UI on your LAN or Tailscale; don't port-forward it. If you do put it behind a reverse proxy or Cloudflare, the "skip login on my local network" option is ignored for proxied requests (they always need the login), and after 5 wrong logins an IP is locked out for 15 minutes.
 
 ## Discord setup
 
